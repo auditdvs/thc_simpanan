@@ -11,15 +11,17 @@ st.markdown("""
 1. **THC.xlsx**
    - Buat file baru dengan nama **THC.xlsx** lalu isi dengan data yang ada di "Format Data THC Gabungan Pivot.xlsb" di sheet atau lembar "Pivot".
    - Data yang diambil hanya dari **ID s.d Cr Total**.
+   - Nama lembar atau sheet diganti menjadi **"Lembar1"**.
    - Untuk menyamakan header Excel, gunakan format di bawah ini (tanda koma tidak perlu diikuti):
    [ ID | Dummy | NAMA | CENTER | KEL | HARI | JAM | STAF | TRANS. DATE | Db Qurban | Cr Qurban | Db Khusus | Cr Khusus | Db Sihara | Cr Sihara | Db Pensiun | Cr Pensiun | Db Pokok | Cr Pokok | Db SIPADAN | Cr SIPADAN | Db Sukarela | Cr Sukarela | Db Wajib | Cr Wajib | Db Total | Cr Total ].
    - File ini digunakan untuk melihat total transaksi, total nominal menabung, jumlah rata-rata anggota menabung, dan kebiasaan menabung anggota.
 
 2. **DbSimpanan.xlsx**
-   - Nama lembar atau sheet diganti menjadi **"Lembar1"**.
    - Kolom **CENTER** dan **KEL** (gunakan **text-to-column**) -delimited → tab → general. Yang tadinya **Center 001 Kelompok 01** menjadi **Center 1 Kelompok 1**.
    - Nama sheet pada **DbSimpanan.xlsx** tetap **"IA_SimpananDB"**, jangan diubah lagi.
+   - Penarikan data Db Simpanan dari **awal pembukaan cabang s.d. h-1 awal periode audit**
    - File ini digunakan untuk melihat total saldo simpanan anggota.
+   - **HARAP TIDAK MENGHAPUS HEADER!**
 
 3. **TAK.xlsx**
    - Data yang diambil dari **TAK.xlsx** yang sudah diolah di poin **"2.TAK"**.
@@ -27,11 +29,16 @@ st.markdown("""
 
 4. **SimpananSiharaRpt.xlsx**
    - Data ini diambil dari modul detail simpanan pada **Operasional** → **Laporan Operasional Cabang** → **Detail Simpanan**.
-   - Pilih tanggal sesuai periode audit.
+   - Pilih tanggal dari tahun awal s.d periode akhir audit.
    - Hapus bagian header sebelum di upload.
    - Ganti Nama Header **Member's Status** menjadi **Member Status**
 
-    Jadi kita membutuhkan 4 file yaitu : :blue-background[THC.xlsx], :blue-background[DbSimpanan.xlsx], :blue-background[TAK.xlsx], dan :blue-background[SimpananSiharaRpt.xlsx]. Pastikan nama file sudah sesuai dengan instruksi.              
+5. **Anomali ini berdasarkan:**
+    - HARI RAYA : Adanya tidak masuk tabungan atau jumlah tabungan tidak sesuai dengan paket
+    - SUKARELA : Nominal menabung yang tidak sesuai
+    - PENSIUN : Adanya pengambilan tabungan lebih dari 1% pencairan
+
+Jadi kita membutuhkan 4 file yaitu : :blue-background[THC.xlsx], :blue-background[DbSimpanan.xlsx], :blue-background[TAK.xlsx], dan :blue-background[SimpananSiharaRpt.xlsx]. Pastikan nama file sudah sesuai dengan instruksi.    
 """)
 
 uploaded_files = st.file_uploader("Unggah file Excel", accept_multiple_files=True, type=["xlsx"])
@@ -56,8 +63,10 @@ if uploaded_files:
 
 #-----------------------------Sesi Filter
     #Filter Db Simpanan
-        df_simpanan = df_db[(df_db['Sts. Anggota'] == 'AKTIF') &
-                        (df_db['Sts. Simpanan'] == 'AKTIF')]
+        df_simpanan = df_db[
+    (df_db['Sts. Anggota'].fillna('').str.strip() == 'AKTIF') &
+    (df_db['Sts. Simpanan'].fillna('').str.strip() == 'AKTIF')
+]
     # Filter sihara
         df_sihara = df_simpanan[(df_simpanan['Product Name'] == 'Simpanan Hari Raya')]
 
@@ -94,7 +103,10 @@ if uploaded_files:
     
         df1_selected = df.loc[:, ['ID', 'NAMA', 'Modus_Sihara']]
         df1_selected.drop_duplicates(subset=['ID', 'NAMA'], keep='first', inplace=True)
-        df1_selected['Nilai_Modus'] = df1_selected['ID'].map(df1_selected.set_index('ID')['Modus_Sihara'])
+
+        df1_selected['Nilai_Modus'] = df1_selected['ID'].map(
+        df1_selected.drop_duplicates(subset='ID', keep='first').set_index('ID')['Modus_Sihara']
+        )
         df1_selected_1['Sisa'] = df1_selected_1['Db Sihara'] - df1_selected_1['Cr Sihara']
 
         df.rename(columns=lambda x: x.strip(), inplace=True)
@@ -342,9 +354,15 @@ if uploaded_files:
         df1_sukarela = df_sukarela[selected_columns]
     
         df['Modus Sukarela'] = df.groupby(['ID', 'NAMA'])['Db Sukarela'].transform(lambda x: x.mode()[0])
+
         df_selected = df.loc[:, ['ID', 'NAMA', 'Modus Sukarela']]
         df_selected.drop_duplicates(subset=['ID', 'NAMA'], keep='first', inplace=True)
-        df1_sukarela['Nilai Modus'] = df1_sukarela['ID'].map(df_selected.set_index('ID')['Modus Sukarela'])
+        df1_sukarela = df1_sukarela.merge(
+        df_selected[['ID', 'Modus Sukarela']].drop_duplicates(subset='ID', keep='first'),
+        on='ID',
+        how='left'
+        )
+        df1_sukarela.rename(columns={'Modus Sukarela': 'Nilai Modus'}, inplace=True)
     
         df_baru_2.rename(columns=lambda x: x.strip(), inplace=True)
         df_baru_2.rename(columns={'TRANS. DATE': 'TRANS_DATE'}, inplace=True)
